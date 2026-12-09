@@ -44,7 +44,8 @@
           # Only the in-process unit tests. The integration suites shell out to
           # `sh`, bind sockets, and (for tests/compat) expect a real
           # `redis-server` to diff against; those belong in CI, where they run
-          # on every pull request, rather than in a build sandbox.
+          # on every pull request that changes the code, rather than in a build
+          # sandbox.
           cargoTestFlags = [ "--bins" ];
 
           meta = {
