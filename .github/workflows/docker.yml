@@ -4,6 +4,17 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    # A push to main rebuilds `latest` only when something that ends up in the
+    # image changed. GitHub does not evaluate path filters on tag pushes, so a
+    # release tag always gets its image.
+    paths:
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - '.github/workflows/docker.yml'
+  workflow_dispatch:
 
 concurrency:
   group: docker-${{ github.ref }}

@@ -28,3 +28,7 @@ targets = [
 # merged release PR. dist does not create its own release: it builds artifacts,
 # uploads them to that existing draft, and undrafts it once all are present.
 create-release = false
+# Leave `pull_request` out of release.yml: by default dist dry-runs `dist plan`
+# on every pull request. The `dist` job in ci.yml runs that check instead, and
+# only when a pull request touches the release configuration.
+pr-run-mode = "skip"

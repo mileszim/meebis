@@ -88,4 +88,4 @@ cargo build --release
 bash claude-code/test-hooks.sh
 ```
 
-CI runs it on every pull request.
+CI runs it on every pull request that changes the hooks or meebis itself.

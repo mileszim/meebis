@@ -1,6 +1,6 @@
 {
   "id": "meebis",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "meebis",
   "description": "A fast, disposable, in-memory Redis-compatible server for ephemeral dev work. Installs the meebis binary; no daemon, no data directory, nothing to clean up. Needs a glibc 2.34+ base (Debian 12+, Ubuntu 22.04+); Alpine is not supported.",
   "documentationURL": "https://github.com/mileszim/meebis#devcontainer",

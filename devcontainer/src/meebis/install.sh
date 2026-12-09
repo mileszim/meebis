@@ -24,6 +24,44 @@ fail() {
 [ "$(id -u)" = "0" ] || fail "this feature must run as root during image build"
 
 # ---------------------------------------------------------------------------
+# Can this image run the binary at all? Asked before anything is installed:
+# these checks need only the shell and `ldd`, and an image that will be refused
+# should be refused with its reason — not after minutes of package installs, nor
+# with the package manager's error instead (the apt sources of an end-of-life
+# base, the usual home of an old glibc, are exactly what stops working).
+# ---------------------------------------------------------------------------
+
+case "$(uname -m)" in
+  x86_64 | amd64) arch="x86_64" ;;
+  aarch64 | arm64) arch="aarch64" ;;
+  *) fail "unsupported architecture $(uname -m) — meebis ships x86_64 and aarch64 Linux builds" ;;
+esac
+triple="${arch}-unknown-linux-gnu"
+
+# The published Linux builds are dynamically linked against glibc 2.34 or
+# newer. Both checks below exist to turn "cannot execute binary" — which says
+# nothing about why — into a sentence naming the cause and a base image that
+# works. The ghcr.io/mileszim/meebis image is statically linked and has neither
+# constraint.
+MIN_GLIBC="2.34"
+
+for loader in /lib/ld-musl-*.so.1; do
+  [ -e "$loader" ] || continue
+  fail "this image uses musl (Alpine), and meebis publishes glibc builds only.
+      Use a Debian or Ubuntu base, or the static image ghcr.io/mileszim/meebis."
+done
+
+glibc="$(ldd --version 2>/dev/null | head -1 | grep -o '[0-9]\+\.[0-9]\+$' || true)"
+if [ -n "$glibc" ]; then
+  # Two-field numeric compare: sort -V would also do, but is not everywhere.
+  if [ "$(printf '%s\n%s\n' "$MIN_GLIBC" "$glibc" | sort -t. -k1,1n -k2,2n | head -1)" != "$MIN_GLIBC" ]; then
+    fail "this image has glibc $glibc, and meebis needs $MIN_GLIBC or newer.
+      Use a newer base (Ubuntu 22.04+, Debian 12+), or the static image
+      ghcr.io/mileszim/meebis."
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # Dependencies. `xz` in particular is missing from plenty of slim base images,
 # and its absence shows up as a baffling tar error rather than a clear one.
 # ---------------------------------------------------------------------------
@@ -65,40 +103,6 @@ fetch() {
     wget -qO "$2" "$1"
   fi
 }
-
-# ---------------------------------------------------------------------------
-# Which build to fetch.
-# ---------------------------------------------------------------------------
-
-case "$(uname -m)" in
-  x86_64 | amd64) arch="x86_64" ;;
-  aarch64 | arm64) arch="aarch64" ;;
-  *) fail "unsupported architecture $(uname -m) — meebis ships x86_64 and aarch64 Linux builds" ;;
-esac
-triple="${arch}-unknown-linux-gnu"
-
-# The published Linux builds are dynamically linked against glibc 2.34 or
-# newer. Both checks below exist to turn "cannot execute binary" — which says
-# nothing about why — into a sentence naming the cause and a base image that
-# works. The ghcr.io/mileszim/meebis image is statically linked and has neither
-# constraint.
-MIN_GLIBC="2.34"
-
-for loader in /lib/ld-musl-*.so.1; do
-  [ -e "$loader" ] || continue
-  fail "this image uses musl (Alpine), and meebis publishes glibc builds only.
-      Use a Debian or Ubuntu base, or the static image ghcr.io/mileszim/meebis."
-done
-
-glibc="$(ldd --version 2>/dev/null | head -1 | grep -o '[0-9]\+\.[0-9]\+$' || true)"
-if [ -n "$glibc" ]; then
-  # Two-field numeric compare: sort -V would also do, but is not everywhere.
-  if [ "$(printf '%s\n%s\n' "$MIN_GLIBC" "$glibc" | sort -t. -k1,1n -k2,2n | head -1)" != "$MIN_GLIBC" ]; then
-    fail "this image has glibc $glibc, and meebis needs $MIN_GLIBC or newer.
-      Use a newer base (Ubuntu 22.04+, Debian 12+), or the static image
-      ghcr.io/mileszim/meebis."
-  fi
-fi
 
 # `latest` is resolved through the release download redirect rather than the
 # API, which rate-limits unauthenticated callers to 60 an hour — a real risk in
