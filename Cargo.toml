@@ -2,7 +2,7 @@
 name = "meebis"
 version = "0.15.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.88"
 description = "A fast, disposable, in-memory Redis-compatible server for ephemeral dev work"
 license = "MIT"
 repository = "https://github.com/mileszim/meebis"
@@ -21,7 +21,7 @@ bytes = "1"
 # Embedded Lua 5.1 (Redis' scripting engine version), compiled from vendored C
 # sources so EVAL/EVALSHA behave like real Redis. This is the one C dependency;
 # it requires a C compiler at build time (see the Dockerfile).
-mlua = { version = "0.10", features = ["lua51", "vendored"] }
+mlua = { version = "0.12", features = ["lua51", "vendored"] }
 
 # `meebis run` forwards SIGINT/SIGTERM to the command it supervises, and
 # tokio's Child only offers SIGKILL. Already in the tree via tokio.

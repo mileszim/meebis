@@ -239,7 +239,7 @@ fn compile_check(body: &[u8]) -> Result<(), String> {
 fn register_redis_helpers(lua: &Lua, redis: &Table) -> mlua::Result<()> {
     redis.set(
         "error_reply",
-        lua.create_function(|lua, msg: mlua::String| {
+        lua.create_function(|lua, msg: mlua::LuaString| {
             let t = lua.create_table()?;
             t.set("err", msg)?;
             Ok(t)
@@ -247,7 +247,7 @@ fn register_redis_helpers(lua: &Lua, redis: &Table) -> mlua::Result<()> {
     )?;
     redis.set(
         "status_reply",
-        lua.create_function(|lua, msg: mlua::String| {
+        lua.create_function(|lua, msg: mlua::LuaString| {
             let t = lua.create_table()?;
             t.set("ok", msg)?;
             Ok(t)
@@ -255,7 +255,7 @@ fn register_redis_helpers(lua: &Lua, redis: &Table) -> mlua::Result<()> {
     )?;
     redis.set(
         "sha1hex",
-        lua.create_function(|_, s: mlua::String| Ok(sha1_hex(&s.as_bytes())))?,
+        lua.create_function(|_, s: mlua::LuaString| Ok(sha1_hex(&s.as_bytes())))?,
     )?;
     // Logging and replication controls are no-ops in a single-node dev server.
     redis.set("log", lua.create_function(|_, _: Variadic<Value>| Ok(()))?)?;
@@ -498,7 +498,7 @@ fn has_error_code(msg: &str) -> bool {
     !first.is_empty() && first.chars().all(|c| c.is_ascii_uppercase())
 }
 
-fn bytes_to_string(s: &mlua::String) -> String {
+fn bytes_to_string(s: &mlua::LuaString) -> String {
     String::from_utf8_lossy(&s.as_bytes()).into_owned()
 }
 
