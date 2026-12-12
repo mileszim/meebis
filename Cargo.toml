@@ -2,7 +2,7 @@
 name = "meebis"
 version = "0.15.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.88"
 description = "A fast, disposable, in-memory Redis-compatible server for ephemeral dev work"
 license = "MIT"
 repository = "https://github.com/mileszim/meebis"

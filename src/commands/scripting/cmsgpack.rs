@@ -24,7 +24,7 @@ pub(super) fn register(lua: &Lua) -> Result<()> {
     )?;
     cmsgpack.set(
         "unpack",
-        lua.create_function(|lua, s: mlua::String| {
+        lua.create_function(|lua, s: mlua::LuaString| {
             let bytes = s.as_bytes();
             let mut dec = Decoder {
                 data: &bytes,
