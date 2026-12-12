@@ -4,6 +4,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Runs every job whatever changed. The asdf and devcontainer checks install
+  # published release assets, so they can break with nothing here changing;
+  # this is how to re-check them on demand.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,8 +17,83 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Works out which of the jobs below this change can affect, so a README edit
+  # does not build a Nix closure and a devcontainer fix does not run the Redis
+  # suite. A job (or step) whose inputs did not change is skipped, and a
+  # skipped job satisfies a required status check just as a passing one does.
+  #
+  # Pull requests are compared with their base branch; pushes to main with the
+  # previous tip of main, which keeps the cargo cache that pull requests
+  # restore from current. Editing this file runs everything.
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rust: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.rust == 'true' }}
+      hooks: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.hooks == 'true' }}
+      envrc: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.envrc == 'true' }}
+      asdf: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.asdf == 'true' }}
+      devcontainer: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.devcontainer == 'true' }}
+      nix: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.nix == 'true' }}
+      dist: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.dist == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dorny/paths-filter@v3
+        id: filter
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          filters: |
+            ci: &ci
+              - '.github/workflows/ci.yml'
+            rust:
+              - *ci
+              - 'src/**'
+              - 'tests/*.rs'
+              - 'tests/compat/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+            hooks:
+              - *ci
+              - 'claude-code/hooks/**'
+              - 'claude-code/scripts/**'
+              - 'claude-code/test-hooks.sh'
+            envrc:
+              - *ci
+              - 'README.md'
+              - 'tests/envrc-recipe.sh'
+            asdf:
+              - *ci
+              - 'bin/**'
+              - 'tests/asdf-plugin.sh'
+            devcontainer:
+              - *ci
+              - 'devcontainer/**'
+            nix:
+              - *ci
+              - 'flake.nix'
+              - 'flake.lock'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+            dist:
+              - *ci
+              - 'dist-workspace.toml'
+              - 'Cargo.toml'
+              - '.github/workflows/release.yml'
+
+  # The Rust checks and the Redis-spec suite run when the code does. The plugin
+  # hooks and the README's direnv recipe drive the built binary, so they run
+  # when the code changes too, and on their own when only they change.
   test:
     name: Test & Redis-spec compatibility
+    needs: changes
+    if: >-
+      needs.changes.outputs.rust == 'true' ||
+      needs.changes.outputs.hooks == 'true' ||
+      needs.changes.outputs.envrc == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,12 +107,15 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Format
+        if: needs.changes.outputs.rust == 'true'
         run: cargo fmt --all -- --check
 
       - name: Clippy
+        if: needs.changes.outputs.rust == 'true'
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Unit tests
+        if: needs.changes.outputs.rust == 'true'
         run: cargo test --all
 
       - name: Build release
@@ -44,21 +126,26 @@ jobs:
       # Pin the reference to Redis 7.2 rather than apt's 7.0.x: OBJECT ENCODING
       # for lists is version-sensitive (small lists report `listpack` on 7.2+
       # but `quicklist` on 7.0), and meebis targets the modern 7.2 encodings.
+      # The plugin hooks need its redis-cli as well.
       - name: Install reference Redis
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.hooks == 'true'
         uses: shogo82148/actions-setup-redis@v1
         with:
           redis-version: '7.2'
           auto-start: 'false'
 
       - name: Set up Python (for the RESP3 parity check)
+        if: needs.changes.outputs.rust == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.x'
 
       - name: Install redis-py
+        if: needs.changes.outputs.rust == 'true'
         run: pip install redis
 
       - name: Redis compatibility suite
+        if: needs.changes.outputs.rust == 'true'
         run: bash tests/compat/run.sh ./target/release/meebis
 
       # The Claude Code plugin's hooks are shell, so nothing else in the build
@@ -66,16 +153,27 @@ jobs:
       # the script from hooks.json, the event JSON on stdin — against the
       # binary just built.
       - name: Claude Code plugin hooks
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.hooks == 'true'
         run: bash claude-code/test-hooks.sh ./target/release/meebis
 
       # Runs the direnv recipe extracted from README.md itself, so the
       # documented snippet cannot rot into something that does not work.
       - name: direnv recipe
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.envrc == 'true'
         run: bash tests/envrc-recipe.sh ./target/release/meebis
 
-      # The asdf plugin in bin/ installs published release assets, so it can
-      # break without anything in this repo changing — a rename in the release
-      # layout would only show up here.
+  # The asdf plugin in bin/ installs published release assets rather than
+  # anything built here, so it needs no toolchain. It runs when the plugin
+  # changes; a rename in the release layout breaks it with no change here,
+  # which a manual run (workflow_dispatch) will catch.
+  asdf:
+    name: asdf plugin
+    needs: changes
+    if: needs.changes.outputs.asdf == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
       - name: asdf plugin
         run: bash tests/asdf-plugin.sh
 
@@ -83,6 +181,8 @@ jobs:
   # people's images, so nothing in the cargo build would notice it breaking.
   devcontainer:
     name: Devcontainer feature
+    needs: changes
+    if: needs.changes.outputs.devcontainer == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -103,9 +203,11 @@ jobs:
   # The flake is a second, independent way to build meebis, so nothing in the
   # cargo job would notice it breaking — a dependency bump that needs a new
   # native input, or a Cargo.lock change the vendoring cannot follow, shows up
-  # only here.
+  # only here. Source changes alone are left to the cargo job.
   nix:
     name: Nix flake
+    needs: changes
+    if: needs.changes.outputs.nix == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -134,3 +236,29 @@ jobs:
       # consumers track nixpkgs-unstable. This is the resolution CI used.
       - name: Show the resolved inputs
         run: cat flake.lock
+
+  # release.yml runs only on a release tag, so a broken release configuration
+  # would otherwise surface after the release PR merged. `dist plan` rejects
+  # bad config, and fails if release.yml is no longer what dist generates from
+  # dist-workspace.toml (`dist generate` fixes that). Release PRs bump
+  # Cargo.toml, so each release is checked before it is cut.
+  dist:
+    name: Release plan
+    needs: changes
+    if: needs.changes.outputs.dist == 'true'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The installer release.yml uses, at the version dist-workspace.toml pins.
+      - name: Install dist
+        shell: bash
+        run: |
+          version="$(sed -n 's/^cargo-dist-version = "\(.*\)"$/\1/p' dist-workspace.toml)"
+          [ -n "$version" ] || { echo "no cargo-dist-version in dist-workspace.toml" >&2; exit 1; }
+          curl --proto '=https' --tlsv1.2 -LsSf "https://github.com/axodotdev/cargo-dist/releases/download/v${version}/cargo-dist-installer.sh" | sh
+
+      - name: dist plan
+        run: dist plan
