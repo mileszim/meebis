@@ -23,7 +23,7 @@ pub(super) fn register(lua: &Lua) -> Result<()> {
     )?;
     cjson.set(
         "decode",
-        lua.create_function(|lua, s: mlua::String| {
+        lua.create_function(|lua, s: mlua::LuaString| {
             let bytes = s.as_bytes();
             let mut p = Parser {
                 data: &bytes,
